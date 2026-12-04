@@ -196,7 +196,7 @@ export const JobFilters: React.FC<JobFiltersProps> = ({
   return (
     <>
       {/* Botón flotante/visible en dispositivos móviles */}
-      <div className="lg:hidden flex items-center justify-between mb-4 bg-surface p-3.5 rounded-xl border border-border shadow-xs">
+      <div className="lg:hidden w-full flex items-center justify-between gap-3 bg-surface p-3.5 rounded-xl border border-border shadow-xs">
         <div className="text-sm font-medium text-muted-foreground">
           <span className="font-bold text-foreground">{totalResults}</span> ofertas encontradas
         </div>

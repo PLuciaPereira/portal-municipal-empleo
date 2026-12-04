@@ -19,6 +19,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { ArrowLeft, Calendar, ShieldCheck, Check, Building2, Laptop, Layers } from 'lucide-react';
 import { RichTextToolbar } from '@/components/ui/RichTextToolbar';
+import { addDaysArgentinaISO, formatDateOnlyAR, getTodayArgentinaISO } from '@/lib/dates';
 import Link from 'next/link';
 
 interface CompanyJobFormProps {
@@ -65,7 +66,7 @@ export function CompanyJobForm({ ofertaToEdit, onSuccess }: CompanyJobFormProps)
     ubicacion: ofertaToEdit?.ubicacion || 'Funes, Santa Fe',
     rangoSalarial: ofertaToEdit?.rango_salarial || '',
     vacantes: ofertaToEdit?.vacantes || 1,
-    fechaLimite: ofertaToEdit?.fecha_limite || '',
+    fechaLimite: ofertaToEdit?.fecha_limite || addDaysArgentinaISO(30),
     rubroId: ofertaToEdit?.rubro_id || '',
   }));
 
@@ -98,13 +99,11 @@ export function CompanyJobForm({ ofertaToEdit, onSuccess }: CompanyJobFormProps)
     };
   }, []);
 
-  // Calcular fecha sumando días
+  // Calcular fecha sumando días calendario en horario de Argentina
   const handleSelectDaysPreset = (days: number) => {
     setSelectedPresetDays(days);
     setVigenciaMode('preset');
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = addDaysArgentinaISO(days);
     setFormState((prev) => ({ ...prev, fechaLimite: dateStr }));
   };
 
@@ -617,7 +616,7 @@ export function CompanyJobForm({ ofertaToEdit, onSuccess }: CompanyJobFormProps)
                       onChange={(e) =>
                         setFormState((prev) => ({ ...prev, fechaLimite: e.target.value }))
                       }
-                      min={new Date().toISOString().split('T')[0]}
+                      min={getTodayArgentinaISO()}
                       disabled={isBusy}
                     />
                   </div>
@@ -630,7 +629,7 @@ export function CompanyJobForm({ ofertaToEdit, onSuccess }: CompanyJobFormProps)
                     <span className="font-bold block text-brand-900">Fecha de vencimiento:</span>
                     <span>
                       {formState.fechaLimite
-                        ? `Esta oferta finalizará el ${new Date(formState.fechaLimite + 'T00:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`
+                        ? `Esta oferta finalizará el ${formatDateOnlyAR(formState.fechaLimite, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`
                         : 'Vigencia predeterminada de 30 días a partir de la aprobación municipal.'}
                     </span>
                   </div>

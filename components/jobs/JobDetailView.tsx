@@ -10,6 +10,7 @@ import { JobCard } from './JobCard';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { FormattedText } from '@/components/ui/FormattedText';
+import { formatDateOnlyAR } from '@/lib/dates';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -89,7 +90,7 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
   });
 
   const formattedDeadline = job.fecha_limite
-    ? new Date(job.fecha_limite).toLocaleDateString('es-AR', {
+    ? formatDateOnlyAR(job.fecha_limite, {
         day: 'numeric',
         month: 'long',
       })
@@ -99,7 +100,7 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-6 sm:py-8 space-y-6">
       {/* Navegación y Breadcrumbs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs sm:text-sm text-zinc-500">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-zinc-500 min-w-0">
           <Link
             href={isAuthenticated && role === 'postulante' ? '/postulante' : '/'}
             className="hover:text-emerald-700 transition-colors"
@@ -126,9 +127,9 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
       </div>
 
       {/* Cabecera Principal de la Oferta */}
-      <div className="bg-white rounded-2xl border border-zinc-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+      <div className="bg-white rounded-2xl border border-zinc-200/90 p-5 sm:p-8 shadow-xs space-y-6 overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="space-y-3 max-w-3xl">
+          <div className="space-y-3 max-w-3xl min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               {job.rubros && job.rubros.length > 0 ? (
                 job.rubros.map((r) => (
@@ -165,28 +166,28 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-zinc-900 tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-zinc-900 tracking-tight leading-tight break-words">
               {job.titulo}
             </h1>
 
             <div className="flex flex-wrap items-center gap-y-2 gap-x-6 text-sm text-zinc-600 pt-1">
-              <span className="flex items-center gap-1.5 font-medium text-zinc-800">
-                <BuildingIcon className="w-4 h-4 text-emerald-700" />
-                {job.company?.nombre_fantasia || 'Empresa local de Funes'}
+              <span className="flex items-center gap-1.5 font-medium text-zinc-800 min-w-0 break-words">
+                <BuildingIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="break-words">{job.company?.nombre_fantasia || 'Empresa local de Funes'}</span>
               </span>
-              <span className="flex items-center gap-1.5">
-                <MapPinIcon className="w-4 h-4 text-emerald-700" />
-                {job.ubicacion}
+              <span className="flex items-center gap-1.5 min-w-0 break-words">
+                <MapPinIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="break-words">{job.ubicacion}</span>
               </span>
-              <span className="flex items-center gap-1.5">
-                <CalendarIcon className="w-4 h-4 text-zinc-400" />
+              <span className="flex items-center gap-1.5 shrink-0">
+                <CalendarIcon className="w-4 h-4 text-zinc-400 shrink-0" />
                 Publicada el {formattedDate}
               </span>
             </div>
           </div>
 
           {/* Botones de acción rápida en cabecera */}
-          <div className="shrink-0 flex items-center gap-3">
+          <div className="shrink-0 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleShare}
@@ -238,37 +239,37 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
       {/* Cuerpo Principal: 2 Columnas */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 2xl:gap-10 items-start">
         {/* Columna Izquierda: Información Detallada del Puesto */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="lg:col-span-2 space-y-8 min-w-0">
           {/* 1. Descripción y Tareas */}
-          <section className="bg-white rounded-2xl border border-zinc-200/90 p-6 sm:p-8 space-y-4">
+          <section className="bg-white rounded-2xl border border-zinc-200/90 p-5 sm:p-8 space-y-4 overflow-hidden">
             <h2 className="text-lg sm:text-xl font-bold text-zinc-900 border-b border-zinc-100 pb-3">
               Descripción del puesto y tareas
             </h2>
-            <div className="text-sm sm:text-base text-zinc-700 leading-relaxed">
+            <div className="text-sm sm:text-base text-zinc-700 leading-relaxed min-w-0">
               <FormattedText content={job.descripcion} />
             </div>
           </section>
 
           {/* 2. Requisitos */}
-          <section className="bg-white rounded-2xl border border-zinc-200/90 p-6 sm:p-8 space-y-4">
+          <section className="bg-white rounded-2xl border border-zinc-200/90 p-5 sm:p-8 space-y-4 overflow-hidden">
             <h2 className="text-lg sm:text-xl font-bold text-zinc-900 border-b border-zinc-100 pb-3">
               Requisitos del perfil
             </h2>
-            <div className="text-sm sm:text-base text-zinc-700 leading-relaxed">
+            <div className="text-sm sm:text-base text-zinc-700 leading-relaxed min-w-0">
               <FormattedText content={job.requisitos} />
             </div>
 
             {/* Detalles estructurados */}
             <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-zinc-100 text-xs sm:text-sm">
-              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/70">
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/70 min-w-0">
                 <span className="block text-zinc-500 font-medium">Experiencia previa:</span>
-                <span className="font-semibold text-zinc-800 mt-0.5 block">
+                <span className="font-semibold text-zinc-800 mt-0.5 block break-words">
                   {job.experiencia_requerida || 'No excluyente / inicial'}
                 </span>
               </div>
-              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/70">
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/70 min-w-0">
                 <span className="block text-zinc-500 font-medium">Lugar de trabajo:</span>
-                <span className="font-semibold text-zinc-800 mt-0.5 block">
+                <span className="font-semibold text-zinc-800 mt-0.5 block break-words">
                   {job.ubicacion}
                 </span>
               </div>
@@ -276,28 +277,28 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
           </section>
 
           {/* 3. Condiciones de Contratación */}
-          <section className="bg-white rounded-2xl border border-zinc-200/90 p-6 sm:p-8 space-y-4">
+          <section className="bg-white rounded-2xl border border-zinc-200/90 p-5 sm:p-8 space-y-4 overflow-hidden">
             <h2 className="text-lg sm:text-xl font-bold text-zinc-900 border-b border-zinc-100 pb-3">
               Condiciones de contratación
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <span className="text-xs text-zinc-500 font-medium">Jornada laboral:</span>
-                <p className="font-semibold text-zinc-900">{job.tipo_jornada}</p>
+                <p className="font-semibold text-zinc-900 break-words">{job.tipo_jornada}</p>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <span className="text-xs text-zinc-500 font-medium">Tipo de contrato:</span>
-                <p className="font-semibold text-zinc-900">{job.tipo_contrato || 'A determinar'}</p>
+                <p className="font-semibold text-zinc-900 break-words">{job.tipo_contrato || 'A determinar'}</p>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <span className="text-xs text-zinc-500 font-medium">Vacantes disponibles:</span>
-                <p className="font-semibold text-zinc-900">
+                <p className="font-semibold text-zinc-900 break-words">
                   {job.vacantes} {job.vacantes === 1 ? 'puesto a cubrir' : 'puestos a cubrir'}
                 </p>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <span className="text-xs text-zinc-500 font-medium">Remuneración:</span>
-                <p className="font-semibold text-zinc-900">{job.rango_salarial || 'A convenir según convenio de actividad'}</p>
+                <p className="font-semibold text-zinc-900 break-words">{job.rango_salarial || 'A convenir según convenio de actividad'}</p>
               </div>
             </div>
           </section>
@@ -327,7 +328,7 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
         </div>
 
         {/* Columna Derecha: Tarjetas de Acción y Contacto */}
-        <aside className="space-y-6">
+        <aside className="space-y-6 min-w-0">
           {/* Card Principal de Postulación */}
           <div className="bg-white rounded-2xl border-2 border-emerald-600/30 p-6 shadow-sm space-y-5">
             <div className="space-y-1">
@@ -384,17 +385,17 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
             )}
 
             <div className="pt-4 border-t border-zinc-100 space-y-3 text-xs text-zinc-600">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">Vacantes:</span>
-                <span className="font-bold text-zinc-900">{job.vacantes}</span>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-zinc-500 shrink-0">Vacantes:</span>
+                <span className="font-bold text-zinc-900 text-right">{job.vacantes}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">Modalidad:</span>
-                <span className="font-bold text-zinc-900">{job.tipo_jornada}</span>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-zinc-500 shrink-0">Modalidad:</span>
+                <span className="font-bold text-zinc-900 text-right break-words min-w-0">{job.tipo_jornada}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">Zona:</span>
-                <span className="font-bold text-zinc-900">{job.ubicacion}</span>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-zinc-500 shrink-0">Zona:</span>
+                <span className="font-bold text-zinc-900 text-right break-words min-w-0">{job.ubicacion}</span>
               </div>
             </div>
           </div>
@@ -462,7 +463,7 @@ export const JobDetailView: React.FC<JobDetailViewProps> = ({
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {similarJobs.map((simJob) => (
               <JobCard key={simJob.id} job={simJob} />
             ))}

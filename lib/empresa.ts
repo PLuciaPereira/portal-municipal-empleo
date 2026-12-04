@@ -10,6 +10,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { notificarAdmins, crearNotificacionDeduplicada } from '@/lib/notifications';
 import { darDeBajaOfertaEmpresaAction } from '@/app/empresa/actions';
+import { addDaysArgentinaISO, getTodayArgentinaISO } from '@/lib/dates';
 
 export interface CreateOfertaInput {
   titulo: string;
@@ -177,11 +178,7 @@ export async function crearOfertaBorrador(input: CreateOfertaInput): Promise<{
       ubicacion: input.ubicacion?.trim() || 'Funes, Santa Fe',
       rango_salarial: input.rango_salarial?.trim() || null,
       vacantes: input.vacantes,
-      fecha_limite: input.fecha_limite ? input.fecha_limite : (() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 30);
-        return d.toISOString().split('T')[0];
-      })(),
+      fecha_limite: input.fecha_limite ? input.fecha_limite : addDaysArgentinaISO(30),
       rubro_id: primaryRubroId,
       estado: 'borrador' as JobStatus,
     })
@@ -697,14 +694,12 @@ export async function renovarOferta30Dias(ofertaId: string): Promise<{
       return { success: false, error: fetchErr?.message || 'Oferta no encontrada' };
     }
 
-    const hoy = new Date();
-    const hoyStr = hoy.toISOString().split('T')[0];
-    let baseDate = new Date();
-    if (oferta.fecha_limite && oferta.fecha_limite > hoyStr) {
-      baseDate = new Date(oferta.fecha_limite);
-    }
-    baseDate.setDate(baseDate.getDate() + 30);
-    const nuevaFechaLimite = baseDate.toISOString().split('T')[0];
+    const hoyStr = getTodayArgentinaISO();
+    const baseIso =
+      oferta.fecha_limite && oferta.fecha_limite > hoyStr
+        ? oferta.fecha_limite
+        : hoyStr;
+    const nuevaFechaLimite = addDaysArgentinaISO(30, baseIso);
 
     const { error: updateErr } = await supabase
       .from('ofertas')

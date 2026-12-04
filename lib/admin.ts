@@ -1,5 +1,6 @@
 import { crearNotificacionDeduplicada, notificarAdmins, notificarPostulantesPorNuevaOferta } from '@/lib/notifications';
 import { createClient } from '@/lib/supabase/client';
+import { addDaysArgentinaISO, getTodayArgentinaISO, isFechaLimiteVencida } from '@/lib/dates';
 import {
   Empresa,
   EstadoEmpresa,
@@ -19,7 +20,7 @@ export interface GetEmpresasAdminParams {
   query?: string;
 }
 
-export type AdminOfertaFilter = JobStatus | 'todas' | 'bajas';
+export type AdminOfertaFilter = JobStatus | 'todas' | 'bajas' | 'vencidas';
 
 export interface GetOfertasAdminParams {
   filtro?: AdminOfertaFilter;
@@ -309,13 +310,16 @@ export async function getOfertasAdmin(
     if (filtro === 'bajas') {
       // Solo mostrar ofertas que hayan estado en circuito municipal (no borradores privados)
       query = query.not('deleted_at', 'is', null).neq('estado', 'borrador');
+    } else if (filtro === 'vencidas') {
+      query = query
+        .eq('estado', 'publicada')
+        .is('deleted_at', null)
+        .lt('fecha_limite', getTodayArgentinaISO());
+    } else if (filtro !== 'todas') {
+      query = query.eq('estado', filtro).is('deleted_at', null);
     } else {
-      if (filtro !== 'todas') {
-        query = query.eq('estado', filtro).is('deleted_at', null);
-      } else {
-        // En vista "todas" del admin, tampoco mostrar borradores dados de baja que nunca llegaron a revisión
-        query = query.or('deleted_at.is.null,and(deleted_at.not.is.null,estado.neq.borrador)');
-      }
+      // En vista "todas" del admin, tampoco mostrar borradores dados de baja que nunca llegaron a revisión
+      query = query.or('deleted_at.is.null,and(deleted_at.not.is.null,estado.neq.borrador)');
     }
 
     if (params?.query && params.query.trim()) {
@@ -384,11 +388,13 @@ export async function getOfertasAdmin(
 }
 
 /**
- * Aprobar y Publicar una oferta laboral
+ * Aprobar y Publicar una oferta laboral.
+ * Si su fecha_limite ya se encuentra vencida al momento de la aprobación,
+ * la extiende automáticamente +30 días en horario de Argentina para evitar que nazca oculta.
  */
 export async function aprobarOfertaAdmin(
   ofertaId: string
-): Promise<{ success: boolean; error: string | null }> {
+): Promise<{ success: boolean; error: string | null; nuevaFechaLimite?: string | null }> {
   try {
     const supabase = createClient();
     const {
@@ -400,14 +406,25 @@ export async function aprobarOfertaAdmin(
       return { success: false, error: 'Sesión administrativa no válida.' };
     }
 
+    const { data: ofertaActual } = await supabase
+      .from('ofertas')
+      .select('fecha_limite')
+      .eq('id', ofertaId)
+      .maybeSingle();
+
+    const nuevaFechaLimite = isFechaLimiteVencida(ofertaActual?.fecha_limite)
+      ? addDaysArgentinaISO(30)
+      : undefined;
+
     const { error } = await supabase
       .from('ofertas')
       .update({
-        estado: 'publicada',
+        estado: 'publicada' as JobStatus,
         motivo_rechazo: null,
         revisado_por: user.id,
         fecha_revision: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        ...(nuevaFechaLimite ? { fecha_limite: nuevaFechaLimite } : {}),
       })
       .eq('id', ofertaId);
 
@@ -416,7 +433,7 @@ export async function aprobarOfertaAdmin(
       return { success: false, error: error.message };
     }
 
-        // Notificar a la empresa y a postulantes
+    // Notificar a la empresa y a postulantes
     try {
       const { data: ofData } = await supabase
         .from('ofertas')
@@ -442,12 +459,87 @@ export async function aprobarOfertaAdmin(
       console.warn('Aviso: no se pudo emitir notificación de oferta aprobada:', e);
     }
 
-    return { success: true, error: null };
+    return { success: true, error: null, nuevaFechaLimite: nuevaFechaLimite ?? null };
   } catch (err: unknown) {
     console.error('Error inesperado en aprobarOfertaAdmin:', err);
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Error al procesar la aprobación de la oferta.',
+    };
+  }
+}
+
+/**
+ * Renueva una oferta laboral por 30 días corridos desde el panel administrativo.
+ * Reutiliza la RPC segura renovar_oferta_empresa (habilitada para rol admin) con fallback controlado.
+ */
+export async function renovarOfertaAdmin(
+  ofertaId: string
+): Promise<{ success: boolean; nuevaFechaLimite?: string; error: string | null }> {
+  try {
+    const supabase = createClient();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return { success: false, error: 'Sesión administrativa no válida.' };
+    }
+
+    const { data: rpcData, error: rpcError } = await (supabase.rpc as any)('renovar_oferta_empresa', {
+      p_oferta_id: ofertaId,
+    });
+
+    if (!rpcError && rpcData) {
+      const res = rpcData as unknown as {
+        success: boolean;
+        nueva_fecha_limite?: string;
+        error?: string;
+      };
+      if (res.success) {
+        return { success: true, nuevaFechaLimite: res.nueva_fecha_limite, error: null };
+      }
+    }
+
+    // Fallback directo para administradores con cálculo en horario de Argentina
+    const { data: oferta, error: fetchErr } = await supabase
+      .from('ofertas')
+      .select('id, fecha_limite, estado')
+      .eq('id', ofertaId)
+      .single();
+
+    if (fetchErr || !oferta) {
+      return { success: false, error: fetchErr?.message || 'Oferta no encontrada.' };
+    }
+
+    const hoyStr = getTodayArgentinaISO();
+    const baseIso =
+      oferta.fecha_limite && oferta.fecha_limite > hoyStr
+        ? oferta.fecha_limite
+        : hoyStr;
+    const nuevaFechaLimite = addDaysArgentinaISO(30, baseIso);
+
+    const { error: updateErr } = await supabase
+      .from('ofertas')
+      .update({
+        fecha_limite: nuevaFechaLimite,
+        estado: oferta.estado === 'finalizada' || oferta.estado === 'pausada' ? 'publicada' : oferta.estado,
+        deleted_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', ofertaId);
+
+    if (updateErr) {
+      return { success: false, error: updateErr.message };
+    }
+
+    return { success: true, nuevaFechaLimite, error: null };
+  } catch (err: unknown) {
+    console.error('Error inesperado en renovarOfertaAdmin:', err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Error al renovar la oferta laboral.',
     };
   }
 }
@@ -1002,7 +1094,7 @@ export async function cambiarEstadoPostulacionAdmin(
               mensaje: 'La Oficina de Empleo presentó nuevos candidatos para tu búsqueda "' + ofertaTitulo + '".',
               tipo: 'postulacion',
               link: '/empresa?tab=candidatos&candidatoId=' + postulacionId,
-              agrupadorKey: 'candidatos_derivados_' + ((postInfo.oferta as any)?.id || '') + '_' + new Date().toISOString().split('T')[0],
+              agrupadorKey: 'candidatos_derivados_' + ((postInfo.oferta as any)?.id || '') + '_' + getTodayArgentinaISO(),
               diasVentana: 1,
             });
           }

@@ -1,6 +1,7 @@
 import { notificarAdmins, crearNotificacionDeduplicada } from '@/lib/notifications';
 import { Job, Rubro, Oferta, EmpresaPublica, Empresa } from '@/types/database';
 import { validatePhone } from '@/lib/validators';
+import { getTodayArgentinaISO, isFechaLimiteVencida } from '@/lib/dates';
 
 /**
  * Columnas públicas no sensibles de public.empresas autorizadas para exposición en ofertas.
@@ -20,9 +21,9 @@ const OFERTA_SELECT_BASE =
 
 /**
  * Selección completa incluyendo las columnas públicas de la empresa asociada
- * mediante la clave foránea real ofertas_empresa_id_fkey.
+ * mediante la clave foránea real ofertas_empresa_id_fkey (join estricto para catálogo público).
  */
-const OFERTA_SELECT_WITH_EMPRESA = `${OFERTA_SELECT_BASE}, empresa:empresas!ofertas_empresa_id_fkey(${PUBLIC_EMPRESA_FIELDS})`;
+const OFERTA_SELECT_WITH_APPROVED_EMPRESA = `${OFERTA_SELECT_BASE}, empresa:empresas!ofertas_empresa_id_fkey!inner(${PUBLIC_EMPRESA_FIELDS})`;
 
 interface OfertaRubroJoinRow {
   rubro_id: number;
@@ -159,14 +160,19 @@ export async function getJobs(filters?: JobFilterParams): Promise<{ jobs: Job[];
       }
     }
 
-    const buildQuery = (selectClause: string) => {
-      const hoyIso = new Date().toISOString().split('T')[0];
+    const hoyIso = getTodayArgentinaISO();
+
+    const buildQuery = (selectClause: string, requireApprovedEmpresa: boolean) => {
       let qBuilder = supabase
         .from('ofertas')
         .select(selectClause, { count: 'exact' })
         .eq('estado', 'publicada')
         .is('deleted_at', null)
         .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso);
+
+      if (requireApprovedEmpresa) {
+        qBuilder = qBuilder.eq('empresa.estado', 'aprobada');
+      }
 
       if (filters) {
         const { query: searchText, jornada, zona, destacadasOnly } = filters;
@@ -205,7 +211,8 @@ export async function getJobs(filters?: JobFilterParams): Promise<{ jobs: Job[];
         .order('created_at', { ascending: false });
     };
 
-    let { data, count, error } = await buildQuery(OFERTA_SELECT_WITH_EMPRESA);
+    let usedLegacyFallback = false;
+    let { data, count, error } = await buildQuery(OFERTA_SELECT_WITH_APPROVED_EMPRESA, true);
 
     // Si la migración 006 aún no fue ejecutada en Supabase y el rol anon recibe 42501 sobre public.empresas,
     // registrar diagnóstico explícito y consultar con la proyección base verificada.
@@ -214,7 +221,8 @@ export async function getJobs(filters?: JobFilterParams): Promise<{ jobs: Job[];
         '[Supabase 42501] Permiso SELECT sobre columnas públicas de public.empresas pendiente de aplicar (Migración 006):',
         error.message
       );
-      const retry = await buildQuery(OFERTA_SELECT_BASE);
+      usedLegacyFallback = true;
+      const retry = await buildQuery(OFERTA_SELECT_BASE, false);
       data = retry.data;
       count = retry.count;
       error = retry.error;
@@ -226,16 +234,19 @@ export async function getJobs(filters?: JobFilterParams): Promise<{ jobs: Job[];
     }
 
     const rows = (data ?? []) as unknown as OfertaQueryRow[];
-    // Excluir ofertas de empresas no aprobadas
+    // Defensa en profundidad: exigir empresa aprobada y vigencia en horario de Argentina
     const validRows = rows.filter((r) => {
+      if (isFechaLimiteVencida(r.fecha_limite, hoyIso)) return false;
+      if (usedLegacyFallback) return true;
       const emp = r.empresa ?? r.company;
-      return !emp || emp.estado === 'aprobada';
+      return Boolean(emp && emp.estado === 'aprobada');
     });
     const jobs: Job[] = validRows.map((row) => mapOfertaToJob(row));
+    const exactTotal = validRows.length === rows.length ? (count ?? jobs.length) : jobs.length;
 
     return {
       jobs,
-      total: count ?? jobs.length,
+      total: exactTotal,
     };
   } catch (err) {
     console.error('Error inesperado en getJobs:', err);
@@ -249,13 +260,16 @@ export async function getJobs(filters?: JobFilterParams): Promise<{ jobs: Job[];
 export async function getJobById(id: string): Promise<Job | null> {
   try {
     const supabase = await getSupabase();
+    const hoyIso = getTodayArgentinaISO();
 
     const { data, error } = await supabase
       .from('ofertas')
-      .select(OFERTA_SELECT_WITH_EMPRESA)
+      .select(OFERTA_SELECT_WITH_APPROVED_EMPRESA)
       .eq('id', id)
       .eq('estado', 'publicada')
       .is('deleted_at', null)
+      .eq('empresa.estado', 'aprobada')
+      .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso)
       .maybeSingle();
 
     if (error && error.code === '42501') {
@@ -269,6 +283,7 @@ export async function getJobById(id: string): Promise<Job | null> {
         .eq('id', id)
         .eq('estado', 'publicada')
         .is('deleted_at', null)
+        .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso)
         .maybeSingle();
 
       if (retry.error) {
@@ -278,7 +293,11 @@ export async function getJobById(id: string): Promise<Job | null> {
       if (!retry.data) {
         return null;
       }
-      return mapOfertaToJob(retry.data as unknown as OfertaQueryRow);
+      const fallbackRow = retry.data as unknown as OfertaQueryRow;
+      if (isFechaLimiteVencida(fallbackRow.fecha_limite, hoyIso)) {
+        return null;
+      }
+      return mapOfertaToJob(fallbackRow);
     }
 
     if (error) {
@@ -292,7 +311,7 @@ export async function getJobById(id: string): Promise<Job | null> {
 
     const jobRow = data as unknown as OfertaQueryRow;
     const emp = jobRow.empresa ?? jobRow.company;
-    if (emp && emp.estado !== 'aprobada') {
+    if (!emp || emp.estado !== 'aprobada' || isFechaLimiteVencida(jobRow.fecha_limite, hoyIso)) {
       return null;
     }
     return mapOfertaToJob(jobRow);
@@ -303,16 +322,32 @@ export async function getJobById(id: string): Promise<Job | null> {
 }
 
 /**
- * Obtiene todos los IDs de ofertas publicadas para rutas dinámicas.
+ * Obtiene todos los IDs de ofertas publicadas vigentes de empresas aprobadas para rutas dinámicas.
  */
 export async function getAllJobIds(): Promise<string[]> {
   try {
     const supabase = await getSupabase();
+    const hoyIso = getTodayArgentinaISO();
+
     const { data, error } = await supabase
       .from('ofertas')
-      .select('id')
+      .select('id, empresa:empresas!ofertas_empresa_id_fkey!inner(id, estado)')
       .eq('estado', 'publicada')
-      .is('deleted_at', null);
+      .is('deleted_at', null)
+      .eq('empresa.estado', 'aprobada')
+      .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso);
+
+    if (error && error.code === '42501') {
+      const retry = await supabase
+        .from('ofertas')
+        .select('id')
+        .eq('estado', 'publicada')
+        .is('deleted_at', null)
+        .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso);
+
+      if (retry.error || !retry.data) return [];
+      return retry.data.map((item) => item.id);
+    }
 
     if (error) {
       console.error('Error al obtener IDs de ofertas:', error.message);
@@ -377,13 +412,24 @@ export async function getSimilarJobs(
       );
     }
 
-    const buildSimilarQuery = (selectClause: string, filterByRubro: boolean) => {
+    const hoyIso = getTodayArgentinaISO();
+
+    const buildSimilarQuery = (
+      selectClause: string,
+      filterByRubro: boolean,
+      requireApprovedEmpresa: boolean
+    ) => {
       let qBuilder = supabase
         .from('ofertas')
         .select(selectClause)
         .neq('id', currentJobId)
         .eq('estado', 'publicada')
-        .is('deleted_at', null);
+        .is('deleted_at', null)
+        .or('fecha_limite.is.null,fecha_limite.gte.' + hoyIso);
+
+      if (requireApprovedEmpresa) {
+        qBuilder = qBuilder.eq('empresa.estado', 'aprobada');
+      }
 
       if (filterByRubro && rubroId) {
         if (linkedOfertaIds.length > 0) {
@@ -401,10 +447,16 @@ export async function getSimilarJobs(
         .limit(limit);
     };
 
-    let { data, error } = await buildSimilarQuery(OFERTA_SELECT_WITH_EMPRESA, Boolean(rubroId));
+    let usedLegacyFallback = false;
+    let { data, error } = await buildSimilarQuery(
+      OFERTA_SELECT_WITH_APPROVED_EMPRESA,
+      Boolean(rubroId),
+      true
+    );
 
     if (error && error.code === '42501') {
-      const retry = await buildSimilarQuery(OFERTA_SELECT_BASE, Boolean(rubroId));
+      usedLegacyFallback = true;
+      const retry = await buildSimilarQuery(OFERTA_SELECT_BASE, Boolean(rubroId), false);
       data = retry.data;
       error = retry.error;
     }
@@ -414,7 +466,16 @@ export async function getSimilarJobs(
       return [];
     }
 
-    const primaryRows = (data ?? []) as unknown as OfertaQueryRow[];
+    const isEligibleRow = (row: OfertaQueryRow, allowWithoutEmpresa: boolean) => {
+      if (isFechaLimiteVencida(row.fecha_limite, hoyIso)) return false;
+      if (allowWithoutEmpresa) return true;
+      const emp = row.empresa ?? row.company;
+      return Boolean(emp && emp.estado === 'aprobada');
+    };
+
+    const primaryRows = ((data ?? []) as unknown as OfertaQueryRow[]).filter((row) =>
+      isEligibleRow(row, usedLegacyFallback)
+    );
     const primaryJobs = primaryRows.map((row) => mapOfertaToJob(row));
 
     if (!rubroId || primaryJobs.length >= limit) {
@@ -422,9 +483,11 @@ export async function getSimilarJobs(
     }
 
     // Completar hasta `limit` con otras ofertas publicadas vigentes en Funes
-    let fallbackRes = await buildSimilarQuery(OFERTA_SELECT_WITH_EMPRESA, false);
+    let fallbackUsedLegacy = false;
+    let fallbackRes = await buildSimilarQuery(OFERTA_SELECT_WITH_APPROVED_EMPRESA, false, true);
     if (fallbackRes.error && fallbackRes.error.code === '42501') {
-      fallbackRes = await buildSimilarQuery(OFERTA_SELECT_BASE, false);
+      fallbackUsedLegacy = true;
+      fallbackRes = await buildSimilarQuery(OFERTA_SELECT_BASE, false, false);
     }
 
     if (fallbackRes.error || !fallbackRes.data) {
@@ -432,7 +495,9 @@ export async function getSimilarJobs(
     }
 
     const seenIds = new Set(primaryJobs.map((j) => j.id));
-    const fallbackRows = (fallbackRes.data ?? []) as unknown as OfertaQueryRow[];
+    const fallbackRows = ((fallbackRes.data ?? []) as unknown as OfertaQueryRow[]).filter((row) =>
+      isEligibleRow(row, fallbackUsedLegacy)
+    );
     for (const row of fallbackRows) {
       if (primaryJobs.length >= limit) break;
       if (!seenIds.has(row.id)) {
@@ -533,10 +598,10 @@ export async function submitJobApplication(
       };
     }
 
-    // 2b. Verificar que la oferta laboral exista, esté publicada y no tenga baja lógica
+    // 2b. Verificar que la oferta laboral exista, esté publicada, vigente y pertenezca a una empresa aprobada
     const { data: ofertaVigencia, error: ofertaError } = await supabase
       .from('ofertas')
-      .select('id, estado, deleted_at, empresa:empresas!ofertas_empresa_id_fkey(id, estado)')
+      .select('id, estado, deleted_at, fecha_limite, empresa:empresas!ofertas_empresa_id_fkey(id, estado)')
       .eq('id', data.jobId)
       .eq('estado', 'publicada')
       .is('deleted_at', null)
@@ -550,10 +615,17 @@ export async function submitJobApplication(
     }
 
     const empObj = (ofertaVigencia as any).empresa;
-    if (empObj && empObj.estado !== 'aprobada') {
+    if (!empObj || empObj.estado !== 'aprobada') {
       return {
         success: false,
         message: 'Esta convocatoria no se encuentra abierta a postulaciones debido a la situación de habilitación de la empresa.',
+      };
+    }
+
+    if (isFechaLimiteVencida((ofertaVigencia as any).fecha_limite)) {
+      return {
+        success: false,
+        message: 'Esta convocatoria ya cumplió su fecha límite y no admite nuevas postulaciones.',
       };
     }
 
@@ -805,7 +877,7 @@ export async function submitJobApplication(
       const ofTitulo = ofData?.titulo || 'Oferta laboral';
 
       // 1. Aviso deduplicado para administradores (agrupado por oferta y fecha)
-      const fechaHoy = new Date().toISOString().split('T')[0];
+      const fechaHoy = getTodayArgentinaISO();
       await notificarAdmins({
         titulo: 'Ofertas con postulantes pendientes de revisión',
         mensaje: `Nuevas postulaciones recibidas para la búsqueda "${ofTitulo}".`,

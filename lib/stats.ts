@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
+import { isFechaLimiteVencida } from '@/lib/dates';
 
 export interface MunicipalStats {
   postulantes: {
@@ -10,6 +11,7 @@ export interface MunicipalStats {
   ofertas: {
     total: number;
     publicadas: number;
+    vencidas: number;
     pendientesRevision: number;
     borradores: number;
     finalizadas: number;
@@ -54,7 +56,7 @@ export async function getMunicipalStats(): Promise<MunicipalStats> {
 
   const emptyStats: MunicipalStats = {
     postulantes: { total: 0, residentesFunes: 0, otrasLocalidades: 0, porcentajeFunes: 0 },
-    ofertas: { total: 0, publicadas: 0, pendientesRevision: 0, borradores: 0, finalizadas: 0, dadasDeBaja: 0 },
+    ofertas: { total: 0, publicadas: 0, vencidas: 0, pendientesRevision: 0, borradores: 0, finalizadas: 0, dadasDeBaja: 0 },
     intermediacion: {
       totalPostulaciones: 0,
       postuladasNuevas: 0,
@@ -98,25 +100,55 @@ export async function getMunicipalStats(): Promise<MunicipalStats> {
     const empresasPendientes = empresasList.filter((e) => e.estado === 'pendiente' && !e.verificada).length;
     const empresasRechazadas = empresasList.filter((e) => e.estado === 'rechazada').length;
 
-    // 3. Ofertas (las dadas de baja tienen deleted_at no nulo)
+    // 3. Ofertas (diferenciando publicadas vigentes de empresas aprobadas vs vencidas)
     const { data: ofertasData } = await supabase
       .from('ofertas')
-      .select('estado, deleted_at');
+      .select('id, estado, deleted_at, fecha_limite, empresa:empresas!ofertas_empresa_id_fkey(estado)');
 
-    const ofertasList = ofertasData || [];
+    const ofertasList = (ofertasData || []) as Array<{
+      id: string;
+      estado: string;
+      deleted_at: string | null;
+      fecha_limite: string | null;
+      empresa?: { estado?: string } | Array<{ estado?: string }> | null;
+    }>;
+    const getEmpEstado = (o: (typeof ofertasList)[number]): string | null => {
+      if (!o.empresa) return null;
+      const emp = Array.isArray(o.empresa) ? o.empresa[0] : o.empresa;
+      return emp?.estado ?? null;
+    };
+
     const totalOfertas = ofertasList.length;
-    const publicadas = ofertasList.filter((o) => o.estado === 'publicada' && !o.deleted_at).length;
+    const publicadas = ofertasList.filter(
+      (o) =>
+        o.estado === 'publicada' &&
+        !o.deleted_at &&
+        getEmpEstado(o) === 'aprobada' &&
+        !isFechaLimiteVencida(o.fecha_limite)
+    ).length;
+    const vencidas = ofertasList.filter(
+      (o) =>
+        o.estado === 'publicada' &&
+        !o.deleted_at &&
+        getEmpEstado(o) !== 'rechazada' &&
+        isFechaLimiteVencida(o.fecha_limite)
+    ).length;
     const pendientesRevision = ofertasList.filter((o) => o.estado === 'pendiente_revision' && !o.deleted_at).length;
     const borradores = ofertasList.filter((o) => o.estado === 'borrador' && !o.deleted_at).length;
-    const finalizadas = ofertasList.filter((o) => o.estado === 'finalizada' && !o.deleted_at).length;
     const dadasDeBaja = ofertasList.filter((o) => o.deleted_at !== null).length;
 
     // 4. Intermediación y Postulaciones
     const { data: postulacionesData } = await supabase
       .from('postulaciones')
-      .select('estado, fecha_entrevista');
+      .select('oferta_id, estado, fecha_entrevista');
 
     const postulacionesList = postulacionesData || [];
+    const ofertasConContratados = new Set(
+      postulacionesList
+        .filter((p) => p.estado === 'contratado' && Boolean(p.oferta_id))
+        .map((p) => p.oferta_id)
+    );
+    const finalizadas = ofertasList.filter((o) => ofertasConContratados.has(o.id)).length;
     const totalPostulaciones = postulacionesList.length;
     const postuladasNuevas = postulacionesList.filter((p) => p.estado === 'postulado').length;
     const enRevision = postulacionesList.filter((p) => p.estado === 'en_revision').length;
@@ -155,6 +187,7 @@ export async function getMunicipalStats(): Promise<MunicipalStats> {
       ofertas: {
         total: totalOfertas,
         publicadas,
+        vencidas,
         pendientesRevision,
         borradores,
         finalizadas,

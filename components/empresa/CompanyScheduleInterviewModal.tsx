@@ -8,6 +8,7 @@ import { TimePicker } from '@/components/ui/TimePicker';
 import { agendarEntrevistaEmpresa, reprogramarEntrevistaEmpresa, cancelarEntrevistaEmpresa } from '@/lib/empresa';
 import { VistaCandidatoEmpresa } from '@/types/database';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { getTodayArgentinaISO } from '@/lib/dates';
 
 export interface CompanyScheduleInterviewModalProps {
   candidato: VistaCandidatoEmpresa;
@@ -180,7 +181,7 @@ export function CompanyScheduleInterviewModal({
                   type="date"
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={getTodayArgentinaISO()}
                   required
                   disabled={loading}
                 />

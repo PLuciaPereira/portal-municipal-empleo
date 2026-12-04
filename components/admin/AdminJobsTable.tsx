@@ -26,13 +26,20 @@ import {
   BadgeAlert,
   UserPlus,
   ArrowUpDown,
+  RefreshCw,
 } from 'lucide-react';
 import {
   aprobarOfertaAdmin,
   rechazarOfertaAdmin,
   darDeBajaOfertaAdmin,
   toggleDestacadaOfertaAdmin,
+  renovarOfertaAdmin,
 } from '@/lib/admin';
+import {
+  formatDateOnlyAR,
+  getDiasRestantesFechaLimite,
+  isFechaLimiteVencida,
+} from '@/lib/dates';
 
 interface AdminJobsTableProps {
   ofertas: OfertaAdminItem[];
@@ -42,7 +49,7 @@ interface AdminJobsTableProps {
   onSelectOfertaPostulaciones?: (ofertaId: string) => void;
 }
 
-type FilterEstado = JobStatus | 'todas' | 'bajas';
+type FilterEstado = JobStatus | 'todas' | 'bajas' | 'vencidas';
 
 export function AdminJobsTable({
   ofertas,
@@ -77,6 +84,9 @@ export function AdminJobsTable({
   const [ofertaToDeactivate, setOfertaToDeactivate] = useState<OfertaAdminItem | null>(null);
   const [isDeactivateDialogOpen, setIsDeactivateDialogOpen] = useState(false);
 
+  const [ofertaToRenew, setOfertaToRenew] = useState<OfertaAdminItem | null>(null);
+  const [isRenewDialogOpen, setIsRenewDialogOpen] = useState(false);
+
   // Estados de acción
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -87,9 +97,14 @@ export function AdminJobsTable({
   const filteredOfertas = useMemo(() => {
     return ofertas.filter((of) => {
       const isDeleted = Boolean(of.deleted_at);
+      const isVencida = of.estado === 'publicada' && !isDeleted && isFechaLimiteVencida(of.fecha_limite);
 
       if (filterEstado === 'bajas') {
         if (!isDeleted || of.estado === 'borrador') return false;
+      } else if (filterEstado === 'vencidas') {
+        if (!isVencida) return false;
+      } else if (filterEstado === 'publicada') {
+        if (isDeleted || of.estado !== 'publicada' || isVencida) return false;
       } else if (filterEstado !== 'todas') {
         if (isDeleted || of.estado !== filterEstado) return false;
       } else {
@@ -157,7 +172,12 @@ export function AdminJobsTable({
       pendientes: ofertas.filter(
         (o) => o.estado === 'pendiente_revision' && !o.deleted_at
       ).length,
-      publicadas: ofertas.filter((o) => o.estado === 'publicada' && !o.deleted_at).length,
+      publicadas: ofertas.filter(
+        (o) => o.estado === 'publicada' && !o.deleted_at && !isFechaLimiteVencida(o.fecha_limite)
+      ).length,
+      vencidas: ofertas.filter(
+        (o) => o.estado === 'publicada' && !o.deleted_at && isFechaLimiteVencida(o.fecha_limite)
+      ).length,
       rechazadas: ofertas.filter((o) => o.estado === 'rechazada' && !o.deleted_at).length,
       // Las bajas en el panel municipal solo consideran ofertas que ya estuvieron en circuito (no borradores privados)
       bajas: ofertas.filter((o) => Boolean(o.deleted_at) && o.estado !== 'borrador').length,
@@ -186,9 +206,12 @@ export function AdminJobsTable({
     setIsApproveDialogOpen(false);
 
     if (res.success) {
+      const extraVigencia = res.nuevaFechaLimite
+        ? ` Como su fecha límite había expirado, se extendió automáticamente hasta el ${formatDateOnlyAR(res.nuevaFechaLimite)}.`
+        : '';
       setFeedback({
         type: 'success',
-        message: `La oferta "${ofertaToApprove.titulo}" fue aprobada y ya está disponible públicamente en el catálogo.`,
+        message: `La oferta "${ofertaToApprove.titulo}" fue aprobada y ya está disponible públicamente en el catálogo.${extraVigencia}`,
       });
       if (isDetailModalOpen) setIsDetailModalOpen(false);
       onRefresh();
@@ -272,6 +295,39 @@ export function AdminJobsTable({
       setFeedback({
         type: 'error',
         message: res.error || 'No se pudo dar de baja la oferta.',
+      });
+    }
+  };
+
+  // Renovar vigencia +30 días
+  const handleInitiateRenew = (oferta: OfertaAdminItem) => {
+    setOfertaToRenew(oferta);
+    setIsRenewDialogOpen(true);
+  };
+
+  const handleConfirmRenew = async () => {
+    if (!ofertaToRenew) return;
+    setActionLoading(true);
+    setFeedback(null);
+
+    const res = await renovarOfertaAdmin(ofertaToRenew.id);
+    setActionLoading(false);
+    setIsRenewDialogOpen(false);
+
+    if (res.success) {
+      const fechaTexto = res.nuevaFechaLimite
+        ? ` hasta el ${formatDateOnlyAR(res.nuevaFechaLimite)}`
+        : ' por 30 días adicionales';
+      setFeedback({
+        type: 'success',
+        message: `La oferta "${ofertaToRenew.titulo}" fue renovada${fechaTexto} y ya figura vigente en el catálogo público.`,
+      });
+      if (isDetailModalOpen) setIsDetailModalOpen(false);
+      onRefresh();
+    } else {
+      setFeedback({
+        type: 'error',
+        message: res.error || 'No se pudo renovar la vigencia de la oferta laboral.',
       });
     }
   };
@@ -376,6 +432,18 @@ export function AdminJobsTable({
           </button>
 
           <button
+            onClick={() => setFilterEstado('vencidas')}
+            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              filterEstado === 'vencidas'
+                ? 'bg-white text-zinc-900 shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+            Vencidas ({counts.vencidas})
+          </button>
+
+          <button
             onClick={() => setFilterEstado('rechazada')}
             className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               filterEstado === 'rechazada'
@@ -449,6 +517,8 @@ export function AdminJobsTable({
               title={
                 filterEstado === 'pendiente_revision'
                   ? 'No hay ofertas pendientes de revisión'
+                  : filterEstado === 'vencidas'
+                  ? 'No hay ofertas vencidas'
                   : 'No se encontraron ofertas laborales'
               }
               description={
@@ -456,6 +526,8 @@ export function AdminJobsTable({
                   ? `No hay ofertas que coincidan con la búsqueda "${searchTerm}".`
                   : filterEstado === 'pendiente_revision'
                   ? 'Todas las ofertas enviadas por empresas han sido moderadas.'
+                  : filterEstado === 'vencidas'
+                  ? 'Todas las ofertas publicadas se encuentran dentro de su período de vigencia.'
                   : 'No existen registros de ofertas para este filtro.'
               }
               action={
@@ -489,6 +561,10 @@ export function AdminJobsTable({
                   const isBaja = Boolean(of.deleted_at);
                   const isPendiente = of.estado === 'pendiente_revision' && !isBaja;
                   const isPublicada = of.estado === 'publicada' && !isBaja;
+                  const diasRestantes = getDiasRestantesFechaLimite(of.fecha_limite);
+                  const isVencida = isPublicada && diasRestantes !== null && diasRestantes < 0;
+                  const isPorVencer =
+                    isPublicada && diasRestantes !== null && diasRestantes >= 0 && diasRestantes <= 5;
 
                   return (
                     <tr
@@ -538,9 +614,32 @@ export function AdminJobsTable({
                         </span>
                       </td>
 
-                      {/* Estado */}
+                      {/* Estado y vigencia */}
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <JobStatusBadge estado={of.estado} isDeleted={isBaja} />
+                        <div className="space-y-1">
+                          <JobStatusBadge estado={of.estado} isDeleted={isBaja} />
+                          {isPublicada && of.fecha_limite && (
+                            <div className="text-[11px] leading-tight">
+                              {isVencida ? (
+                                <span className="text-rose-700 font-semibold flex items-center gap-1">
+                                  <AlertCircle className="w-3 h-3 shrink-0" />
+                                  Vencida el {formatDateOnlyAR(of.fecha_limite)}
+                                </span>
+                              ) : isPorVencer ? (
+                                <span className="text-amber-800 font-semibold flex items-center gap-1">
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  {diasRestantes === 0
+                                    ? 'Vence hoy'
+                                    : `Vence en ${diasRestantes} ${diasRestantes === 1 ? 'día' : 'días'}`}
+                                </span>
+                              ) : (
+                                <span className="text-zinc-500 font-medium">
+                                  Hasta {formatDateOnlyAR(of.fecha_limite)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* Columna Acción 1: Ficha */}
@@ -557,7 +656,7 @@ export function AdminJobsTable({
                         </Button>
                       </td>
 
-                      {/* Columna Acción 2: Aprobar */}
+                      {/* Columna Acción 2: Aprobar / Renovar */}
                       <td className="py-3 px-1.5 text-center whitespace-nowrap">
                         {isPendiente ? (
                           <Button
@@ -569,6 +668,17 @@ export function AdminJobsTable({
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Aprobar</span>
+                          </Button>
+                        ) : isPublicada && (isVencida || isPorVencer) ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleInitiateRenew(of)}
+                            className="h-8 px-2.5 bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs gap-1 w-full justify-center"
+                            title="Renovar publicación por 30 días adicionales"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Renovar 30 d</span>
                           </Button>
                         ) : (
                           <span className="text-zinc-300 select-none">-</span>
@@ -655,7 +765,27 @@ export function AdminJobsTable({
           setIsDetailModalOpen(false);
           handleInitiateDeactivate(of);
         }}
+        onRenew={(of) => {
+          setIsDetailModalOpen(false);
+          handleInitiateRenew(of);
+        }}
         onToggleHighlight={(of) => handleToggleHighlight(of)}
+      />
+
+      {/* ConfirmDialog: Renovar vigencia +30 días */}
+      <ConfirmDialog
+        isOpen={isRenewDialogOpen}
+        onClose={() => setIsRenewDialogOpen(false)}
+        onConfirm={handleConfirmRenew}
+        title="¿Renovar la oferta por 30 días adicionales?"
+        description={
+          ofertaToRenew
+            ? `La vigencia de "${ofertaToRenew.titulo}" se extenderá 30 días corridos y volverá a mostrarse activa en el catálogo público del portal.`
+            : ''
+        }
+        confirmText="Renovar +30 días"
+        variant="primary"
+        isLoading={actionLoading}
       />
 
       {/* ConfirmDialog: Aprobación */}

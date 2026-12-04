@@ -21,6 +21,22 @@ interface JobCatalogViewProps {
   rubros: Rubro[];
 }
 
+type SortOption = 'recientes' | 'antiguas' | 'titulo';
+
+const PAGE_SIZE = 5;
+
+const parsePageParam = (value: string | null): number => {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+};
+
+const parseSortParam = (value: string | null): SortOption => {
+  if (value === 'antiguas' || value === 'titulo' || value === 'recientes') {
+    return value;
+  }
+  return 'recientes';
+};
+
 export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
   initialJobs,
   rubros,
@@ -29,36 +45,22 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
   const router = useRouter();
 
   // Leer estado inicial desde query params
-  const paramRubro = searchParams.get('rubro') || 'todos';
-  const paramQuery = searchParams.get('q') || '';
-  const paramJornada = searchParams.get('jornada') || 'todas';
-  const paramZona = searchParams.get('zona') || 'todas';
-
-  const [filters, setFilters] = useState<FilterState>({
-    query: paramQuery,
-    rubro: paramRubro,
-    jornada: paramJornada,
-    zona: paramZona,
-    destacadasOnly: false,
-  });
+  const [filters, setFilters] = useState<FilterState>(() => ({
+    query: searchParams.get('q') || '',
+    rubro: searchParams.get('rubro') || 'todos',
+    jornada: searchParams.get('jornada') || 'todas',
+    zona: searchParams.get('zona') || 'todas',
+    destacadasOnly:
+      searchParams.get('destacadas') === '1' || searchParams.get('destacadas') === 'true',
+  }));
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [sortBy, setSortBy] = useState<'recientes' | 'antiguas' | 'titulo'>('recientes');
-
-  // Sincronizar URL cuando cambian los filtros principales
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (filters.query) params.set('q', filters.query);
-    if (filters.rubro && filters.rubro !== 'todos') params.set('rubro', filters.rubro);
-    if (filters.jornada && filters.jornada !== 'todas') params.set('jornada', filters.jornada);
-    if (filters.zona && filters.zona !== 'todas') params.set('zona', filters.zona);
-
-    const queryStr = params.toString();
-    const newUrl = queryStr ? `/ofertas?${queryStr}` : '/ofertas';
-    router.replace(newUrl, { scroll: false });
-  }, [filters, router]);
+  const [currentPage, setCurrentPage] = useState<number>(() =>
+    parsePageParam(searchParams.get('page'))
+  );
+  const [sortBy, setSortBy] = useState<SortOption>(() =>
+    parseSortParam(searchParams.get('orden'))
+  );
 
   // Filtrado reactivo en cliente para máxima velocidad
   const filteredJobs = useMemo(() => {
@@ -130,16 +132,44 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
     });
   }, [initialJobs, filters, sortBy]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / PAGE_SIZE));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+
   const paginatedJobs = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredJobs.slice(start, start + pageSize);
-  }, [filteredJobs, currentPage, pageSize]);
+    const start = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredJobs.slice(start, start + PAGE_SIZE);
+  }, [filteredJobs, safeCurrentPage]);
 
-  const totalPages = Math.ceil(filteredJobs.length / pageSize);
-
+  // Sincronizar URL con filtros, orden y página actual
   useEffect(() => {
+    const params = new URLSearchParams();
+    if (filters.query) params.set('q', filters.query);
+    if (filters.rubro && filters.rubro !== 'todos') params.set('rubro', filters.rubro);
+    if (filters.jornada && filters.jornada !== 'todas') params.set('jornada', filters.jornada);
+    if (filters.zona && filters.zona !== 'todas') params.set('zona', filters.zona);
+    if (filters.destacadasOnly) params.set('destacadas', '1');
+    if (sortBy !== 'recientes') params.set('orden', sortBy);
+    if (safeCurrentPage > 1) params.set('page', String(safeCurrentPage));
+
+    const nextQueryStr = params.toString();
+    const currentQueryStr =
+      typeof window !== 'undefined' ? window.location.search.replace(/^\?/, '') : '';
+
+    if (nextQueryStr !== currentQueryStr) {
+      const newUrl = nextQueryStr ? `/ofertas?${nextQueryStr}` : '/ofertas';
+      router.replace(newUrl, { scroll: false });
+    }
+  }, [filters, sortBy, safeCurrentPage, router]);
+
+  const handleFiltersChange = (nextFilters: FilterState) => {
+    setFilters(nextFilters);
     setCurrentPage(1);
-  }, [filters, sortBy]);
+  };
+
+  const handleSortChange = (nextSort: SortOption) => {
+    setSortBy(nextSort);
+    setCurrentPage(1);
+  };
 
   const handleReset = () => {
     setFilters({
@@ -149,7 +179,11 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
       zona: 'todas',
       destacadasOnly: false,
     });
+    setCurrentPage(1);
   };
+
+  const startItem = filteredJobs.length === 0 ? 0 : (safeCurrentPage - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(safeCurrentPage * PAGE_SIZE, filteredJobs.length);
 
   const hasActiveFilters =
     filters.query !== '' ||
@@ -181,11 +215,11 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
           <span className="text-xs font-semibold text-muted-foreground mr-1">Filtros aplicados:</span>
 
           {filters.query && (
-            <Badge variant="brand" className="gap-1.5 pl-2.5 pr-1.5 py-1">
-              <span>Búsqueda: &ldquo;{filters.query}&rdquo;</span>
+            <Badge variant="brand" className="gap-1.5 pl-2.5 pr-1.5 py-1 max-w-full">
+              <span className="truncate max-w-[180px] sm:max-w-xs">Búsqueda: &ldquo;{filters.query}&rdquo;</span>
               <button
                 type="button"
-                onClick={() => setFilters({ ...filters, query: '' })}
+                onClick={() => handleFiltersChange({ ...filters, query: '' })}
                 className="hover:text-brand-950 p-0.5 cursor-pointer"
                 aria-label="Quitar filtro de búsqueda"
               >
@@ -199,7 +233,7 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
               <span>Rubro: {filters.rubro}</span>
               <button
                 type="button"
-                onClick={() => setFilters({ ...filters, rubro: 'todos' })}
+                onClick={() => handleFiltersChange({ ...filters, rubro: 'todos' })}
                 className="hover:text-brand-950 p-0.5 cursor-pointer"
                 aria-label="Quitar filtro de rubro"
               >
@@ -213,7 +247,7 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
               <span>Jornada: {filters.jornada}</span>
               <button
                 type="button"
-                onClick={() => setFilters({ ...filters, jornada: 'todas' })}
+                onClick={() => handleFiltersChange({ ...filters, jornada: 'todas' })}
                 className="hover:text-foreground p-0.5 cursor-pointer"
                 aria-label="Quitar filtro de jornada"
               >
@@ -227,7 +261,7 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
               <span>Zona: {filters.zona}</span>
               <button
                 type="button"
-                onClick={() => setFilters({ ...filters, zona: 'todas' })}
+                onClick={() => handleFiltersChange({ ...filters, zona: 'todas' })}
                 className="hover:text-brand-950 p-0.5 cursor-pointer"
                 aria-label="Quitar filtro de zona"
               >
@@ -241,7 +275,7 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
               <span>Solo destacadas</span>
               <button
                 type="button"
-                onClick={() => setFilters({ ...filters, destacadasOnly: false })}
+                onClick={() => handleFiltersChange({ ...filters, destacadasOnly: false })}
                 className="hover:text-brand-950 p-0.5 cursor-pointer"
                 aria-label="Quitar filtro de solo destacadas"
               >
@@ -261,22 +295,35 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
       )}
 
       {/* Contenedor Principal: Sidebar Filtros + Grilla de Ofertas */}
-      <div className="flex flex-col lg:flex-row gap-8 2xl:gap-10 items-start">
+      <div className="flex flex-col lg:flex-row gap-5 lg:gap-8 items-start">
         <JobFilters
           filters={filters}
           rubros={rubros}
           totalResults={filteredJobs.length}
-          onFilterChange={setFilters}
+          onFilterChange={handleFiltersChange}
           onReset={handleReset}
           isMobileOpen={isMobileOpen}
           setIsMobileOpen={setIsMobileOpen}
         />
 
         {/* Listado de Ofertas */}
-        <section className="flex-1 w-full space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-muted-foreground pb-3 border-b border-border">
+        <section className="flex-1 w-full min-w-0 space-y-4">
+          <div
+            data-section-title
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-muted-foreground pb-3 border-b border-border"
+          >
             <span>
-              Mostrando <strong className="text-foreground font-bold">{filteredJobs.length}</strong> {filteredJobs.length === 1 ? 'oferta' : 'ofertas laborales'} en Funes
+              {totalPages > 1 ? (
+                <>
+                  Mostrando <strong className="text-foreground font-bold">{startItem}&ndash;{endItem}</strong> de{' '}
+                  <strong className="text-foreground font-bold">{filteredJobs.length}</strong> ofertas laborales en Funes
+                </>
+              ) : (
+                <>
+                  Mostrando <strong className="text-foreground font-bold">{filteredJobs.length}</strong>{' '}
+                  {filteredJobs.length === 1 ? 'oferta laboral' : 'ofertas laborales'} en Funes
+                </>
+              )}
             </span>
             <div className="flex items-center gap-2">
               <label htmlFor="catalog-sort" className="text-xs text-zinc-500 font-medium flex items-center gap-1 shrink-0">
@@ -286,7 +333,7 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
               <select
                 id="catalog-sort"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
+                onChange={(e) => handleSortChange(e.target.value as SortOption)}
                 className="text-xs px-2.5 py-1.5 rounded-xl border border-zinc-200 bg-white font-semibold text-zinc-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-800 shadow-2xs"
               >
                 <option value="recientes">Más recientes primero</option>
@@ -298,21 +345,19 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
 
           {filteredJobs.length > 0 ? (
             <>
-            <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
-              {paginatedJobs.map((job) => (
-                <JobCard key={job.id} job={job} />
-              ))}
-            </div>
-              {filteredJobs.length > pageSize && (
+              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
+                {paginatedJobs.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
+              </div>
+              {filteredJobs.length > PAGE_SIZE && (
                 <div className="pt-2">
                   <Pagination
-                    currentPage={currentPage}
+                    currentPage={safeCurrentPage}
                     totalPages={totalPages}
                     totalItems={filteredJobs.length}
-                    pageSize={pageSize}
+                    pageSize={PAGE_SIZE}
                     onPageChange={setCurrentPage}
-                    onPageSizeChange={setPageSize}
-                    pageSizeOptions={[10, 20, 30]}
                   />
                 </div>
               )}
@@ -340,12 +385,12 @@ export const JobCatalogView: React.FC<JobCatalogViewProps> = ({
           )}
 
           {/* Banner de invitación a registrar CV general */}
-          <div className="bg-surface rounded-2xl border border-border p-6 sm:p-8 mt-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xs">
-            <div className="flex items-start gap-4">
+          <div className="bg-surface rounded-2xl border border-border p-5 sm:p-8 mt-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xs">
+            <div className="flex items-start gap-4 min-w-0">
               <div className="w-12 h-12 rounded-xl bg-brand-100 text-brand-800 flex items-center justify-center shrink-0 border border-brand-200">
                 <UserIcon className="w-6 h-6" />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <h4 className="font-bold text-foreground text-base">
                   ¿No encontraste un puesto afín a tu perfil?
                 </h4>

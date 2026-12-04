@@ -14,6 +14,7 @@ import {
   AlertCircleIcon,
 } from '@/components/ui/Icons';
 import { enviarOfertaARevision, renovarOferta30Dias } from '@/lib/empresa';
+import { formatDateOnlyAR, getDiasRestantesFechaLimite } from '@/lib/dates';
 import { RefreshCw, Search, ArrowUpDown, Info } from 'lucide-react';
 import Link from 'next/link';
 import { Pagination } from '@/components/ui/Pagination';
@@ -397,23 +398,11 @@ export function CompanyJobsTable({
                     const isDeleted = Boolean(o.deleted_at);
                     const isPublicada = o.estado === 'publicada';
 
-                    // Cálculo de días restantes de vigencia
-                    let diasRestantes: number | null = null;
-                    let isVencida = false;
-                    let isPorVencer = false;
-
-                    if (o.fecha_limite) {
-                      const hoy = new Date();
-                      hoy.setHours(0, 0, 0, 0);
-                      const fechaFin = new Date(o.fecha_limite + 'T00:00:00');
-                      const diffTime = fechaFin.getTime() - hoy.getTime();
-                      diasRestantes = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                      if (diasRestantes < 0) {
-                        isVencida = true;
-                      } else if (diasRestantes <= 5 && isPublicada) {
-                        isPorVencer = true;
-                      }
-                    }
+                    // Cálculo de días restantes de vigencia en horario de Argentina
+                    const diasRestantes = getDiasRestantesFechaLimite(o.fecha_limite);
+                    const isVencida = diasRestantes !== null && diasRestantes < 0;
+                    const isPorVencer =
+                      diasRestantes !== null && diasRestantes >= 0 && diasRestantes <= 5 && isPublicada;
 
                     return (
                       <tr
@@ -460,15 +449,17 @@ export function CompanyJobsTable({
                               <div className="text-[11px] text-zinc-500 flex items-center gap-1">
                                 {isVencida ? (
                                   <span className="text-rose-700 font-semibold flex items-center gap-1">
-                                    <AlertCircleIcon className="w-3 h-3" /> Vencida el {new Date(o.fecha_limite + 'T00:00:00').toLocaleDateString('es-AR')}
+                                    <AlertCircleIcon className="w-3 h-3" /> Vencida el {formatDateOnlyAR(o.fecha_limite)}
                                   </span>
                                 ) : isPorVencer ? (
                                   <span className="text-amber-800 font-bold flex items-center gap-1">
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
-                                    Vence en {diasRestantes === 0 ? 'hoy' : `${diasRestantes} días`}
+                                    {diasRestantes === 0
+                                      ? 'Vence hoy'
+                                      : `Vence en ${diasRestantes} ${diasRestantes === 1 ? 'día' : 'días'}`}
                                   </span>
                                 ) : (
-                                  <span>Hasta {new Date(o.fecha_limite + 'T00:00:00').toLocaleDateString('es-AR')} ({diasRestantes} días)</span>
+                                  <span>Hasta {formatDateOnlyAR(o.fecha_limite)} ({diasRestantes} días)</span>
                                 )}
                               </div>
                             ) : (
