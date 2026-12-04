@@ -16,7 +16,12 @@ import {
   FileText,
   BadgeAlert,
   Info,
+  RefreshCw,
 } from 'lucide-react';
+import {
+  formatDateOnlyAR,
+  getDiasRestantesFechaLimite,
+} from '@/lib/dates';
 
 interface AdminJobDetailModalProps {
   oferta: OfertaAdminItem | null;
@@ -25,6 +30,7 @@ interface AdminJobDetailModalProps {
   onApprove?: (oferta: OfertaAdminItem) => void;
   onReject?: (oferta: OfertaAdminItem) => void;
   onDeactivate?: (oferta: OfertaAdminItem) => void;
+  onRenew?: (oferta: OfertaAdminItem) => void;
   onToggleHighlight?: (oferta: OfertaAdminItem) => void;
   readOnly?: boolean;
 }
@@ -36,6 +42,7 @@ export function AdminJobDetailModal({
   onApprove,
   onReject,
   onDeactivate,
+  onRenew,
   onToggleHighlight,
   readOnly = false,
 }: AdminJobDetailModalProps) {
@@ -43,6 +50,10 @@ export function AdminJobDetailModal({
 if (!isOpen || !oferta) return null;
 
   const isBaja = Boolean(oferta.deleted_at);
+  const diasRestantes = getDiasRestantesFechaLimite(oferta.fecha_limite);
+  const isVencida = oferta.estado === 'publicada' && !isBaja && diasRestantes !== null && diasRestantes < 0;
+  const isPorVencer =
+    oferta.estado === 'publicada' && !isBaja && diasRestantes !== null && diasRestantes >= 0 && diasRestantes <= 5;
 
   return (
     <div
@@ -186,11 +197,23 @@ if (!isOpen || !oferta) return null;
               <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block">
                 Fecha límite
               </span>
-              <p className="font-semibold text-zinc-800">
-                {oferta.fecha_limite
-                  ? new Date(oferta.fecha_limite).toLocaleDateString('es-AR')
-                  : 'Sin fecha de cierre'}
-              </p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className={`font-semibold ${isVencida ? 'text-rose-700' : 'text-zinc-800'}`}>
+                  {oferta.fecha_limite
+                    ? formatDateOnlyAR(oferta.fecha_limite)
+                    : 'Sin fecha de cierre'}
+                </p>
+                {isVencida && (
+                  <Badge variant="rose" size="sm">Vencida</Badge>
+                )}
+                {isPorVencer && (
+                  <Badge variant="amber" size="sm">
+                    {diasRestantes === 0
+                      ? 'Vence hoy'
+                      : `Vence en ${diasRestantes} ${diasRestantes === 1 ? 'día' : 'días'}`}
+                  </Badge>
+                )}
+              </div>
             </div>
           </div>
 
@@ -231,6 +254,19 @@ if (!isOpen || !oferta) return null;
 
           {!readOnly && (
             <div className="flex items-center gap-2">
+              {/* Renovar vigencia si está publicada y vencida o próxima a vencer */}
+              {oferta.estado === 'publicada' && !isBaja && (isVencida || isPorVencer) && onRenew && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onRenew(oferta)}
+                  className="gap-1.5 text-xs bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-900"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Renovar 30 d
+                </Button>
+              )}
+
               {/* Alternar Destaque */}
               {oferta.estado === 'publicada' && !isBaja && onToggleHighlight && (
                 <Button

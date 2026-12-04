@@ -35,8 +35,11 @@ export function Pagination({
 
   if (totalItems === 0) return null;
 
+  const safeTotalPages = Math.max(1, totalPages);
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), safeTotalPages);
+
   const handlePageChange = (newPage: number) => {
-    if (newPage === currentPage || newPage < 1 || (totalPages > 0 && newPage > totalPages)) {
+    if (newPage === safeCurrentPage || newPage < 1 || newPage > safeTotalPages) {
       return;
     }
 
@@ -65,7 +68,9 @@ export function Pagination({
           );
 
           if (sectionRoot) {
-            const sectionTitle = sectionRoot.querySelector('h1, h2, h3, [data-section-title]');
+            const sectionTitle =
+              sectionRoot.querySelector('[data-section-title]') ||
+              sectionRoot.querySelector('h1, h2, h3');
             if (sectionTitle) {
               targetElement = sectionTitle as HTMLElement;
             }
@@ -112,23 +117,23 @@ export function Pagination({
     }
   };
 
-  const startItem = (currentPage - 1) * pageSize + 1;
-  const endItem = Math.min(currentPage * pageSize, totalItems);
+  const startItem = (safeCurrentPage - 1) * pageSize + 1;
+  const endItem = Math.min(safeCurrentPage * pageSize, totalItems);
 
   // Generar páginas a mostrar con elipsis inteligente
   const getPageNumbers = () => {
     const pages: (number | string)[] = [];
     const maxVisible = 5;
 
-    if (totalPages <= maxVisible) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    if (safeTotalPages <= maxVisible) {
+      for (let i = 1; i <= safeTotalPages; i++) pages.push(i);
     } else {
-      if (currentPage <= 3) {
-        pages.push(1, 2, 3, 4, '...', totalPages);
-      } else if (currentPage >= totalPages - 2) {
-        pages.push(1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
+      if (safeCurrentPage <= 3) {
+        pages.push(1, 2, 3, 4, '...', safeTotalPages);
+      } else if (safeCurrentPage >= safeTotalPages - 2) {
+        pages.push(1, '...', safeTotalPages - 3, safeTotalPages - 2, safeTotalPages - 1, safeTotalPages);
       } else {
-        pages.push(1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages);
+        pages.push(1, '...', safeCurrentPage - 1, safeCurrentPage, safeCurrentPage + 1, '...', safeTotalPages);
       }
     }
     return pages;
@@ -150,7 +155,7 @@ export function Pagination({
       </div>
 
       {/* Controles de paginación */}
-      <div className="flex items-center gap-1.5 order-1 sm:order-2">
+      <div className="flex flex-wrap items-center justify-center gap-1.5 order-1 sm:order-2">
         {/* Selector de cantidad por página (opcional) */}
         {onPageSizeChange && (
           <div className="flex items-center gap-1.5 mr-2 pr-2 border-r border-border text-xs text-muted-foreground">
@@ -178,7 +183,7 @@ export function Pagination({
           variant="outline"
           size="sm"
           onClick={() => handlePageChange(1)}
-          disabled={currentPage === 1}
+          disabled={safeCurrentPage === 1}
           aria-label="Ir a la primera página"
           className="h-8 w-8 p-0 cursor-pointer"
         >
@@ -189,8 +194,8 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => handlePageChange(currentPage - 1)}
-          disabled={currentPage === 1}
+          onClick={() => handlePageChange(safeCurrentPage - 1)}
+          disabled={safeCurrentPage === 1}
           aria-label="Página anterior"
           className="h-8 w-8 p-0 cursor-pointer"
         >
@@ -213,7 +218,7 @@ export function Pagination({
             }
 
             const pageNum = Number(page);
-            const isCurrent = pageNum === currentPage;
+            const isCurrent = pageNum === safeCurrentPage;
 
             return (
               <button
@@ -236,8 +241,8 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => handlePageChange(currentPage + 1)}
-          disabled={currentPage === totalPages || totalPages === 0}
+          onClick={() => handlePageChange(safeCurrentPage + 1)}
+          disabled={safeCurrentPage === safeTotalPages}
           aria-label="Página siguiente"
           className="h-8 w-8 p-0 cursor-pointer"
         >
@@ -248,8 +253,8 @@ export function Pagination({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => handlePageChange(totalPages)}
-          disabled={currentPage === totalPages || totalPages === 0}
+          onClick={() => handlePageChange(safeTotalPages)}
+          disabled={safeCurrentPage === safeTotalPages}
           aria-label="Ir a la última página"
           className="h-8 w-8 p-0 cursor-pointer"
         >

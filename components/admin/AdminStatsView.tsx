@@ -189,7 +189,7 @@ export function AdminStatsView() {
                 </span>
               </div>
               <span className="text-[11px] text-zinc-500 block truncate mt-1">
-                Búsquedas laborales abiertas
+                Búsquedas laborales vigentes
               </span>
             </div>
             <div className="w-8 h-8 rounded-lg bg-zinc-50 text-zinc-600 border border-zinc-200 flex items-center justify-center shrink-0">
@@ -327,6 +327,10 @@ export function AdminStatsView() {
             <div className="flex justify-between py-1 border-b border-zinc-50">
               <span className="text-zinc-600">Publicadas activas</span>
               <strong className="text-emerald-700 font-bold">{ofertas.publicadas}</strong>
+            </div>
+            <div className="flex justify-between py-1 border-b border-zinc-50">
+              <span className="text-zinc-600">Publicadas vencidas</span>
+              <strong className="text-rose-700 font-bold">{ofertas.vencidas}</strong>
             </div>
             <div className="flex justify-between py-1 border-b border-zinc-50">
               <span className="text-zinc-600">Pendientes de revisión</span>

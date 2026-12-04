@@ -3,6 +3,7 @@
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
 import { createClient as createAdminSupabase } from '@supabase/supabase-js';
 import { Database } from '@/types/database';
+import { getTodayArgentinaISO } from '@/lib/dates';
 
 export interface DarDeBajaOfertaInput {
   ofertaId: string;
@@ -240,7 +241,7 @@ export async function agendarEntrevistaEmpresaAction(
     }
 
     // Validar que la fecha no sea en el pasado
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = getTodayArgentinaISO();
     if (fecha < hoyStr) {
       return { success: false, error: 'La fecha de la entrevista no puede ser anterior al día de hoy.' };
     }
@@ -418,7 +419,7 @@ export async function reprogramarEntrevistaEmpresaAction(
       return { success: false, error: 'Por favor indicá el lugar o enlace de conexión.' };
     }
 
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = getTodayArgentinaISO();
     if (fecha < hoyStr) {
       return { success: false, error: 'La fecha de la entrevista no puede ser anterior al día de hoy.' };
     }

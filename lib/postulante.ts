@@ -7,6 +7,7 @@ import {
   Rubro,
 } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
+import { getTodayArgentinaISO } from '@/lib/dates';
 
 export const CV_BUCKET_NAME = 'postulantes-cvs';
 export const MAX_ACTIVE_CVS = 5;
@@ -1101,9 +1102,9 @@ export async function getOfertasSugeridasPostulante(userId: string): Promise<any
     const rubroIds = (rubrosPerfil || []).map((r) => r.rubro_id);
     if (rubroIds.length === 0) return [];
 
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = getTodayArgentinaISO();
 
-    // 2. Consultar ofertas publicadas que pertenezcan a esos rubros y no estén vencidas
+    // 2. Consultar ofertas publicadas vigentes de empresas aprobadas que pertenezcan a esos rubros
     const { data: ofertas, error } = await supabase
       .from('ofertas')
       .select(`
@@ -1113,10 +1114,11 @@ export async function getOfertasSugeridasPostulante(userId: string): Promise<any
         ubicacion,
         fecha_limite,
         rubro:rubros!jobs_rubro_id_fkey(nombre),
-        empresa:empresas!ofertas_empresa_id_fkey(nombre_fantasia, razon_social, localidad, logo_url)
+        empresa:empresas!ofertas_empresa_id_fkey!inner(nombre_fantasia, razon_social, localidad, logo_url, estado)
       `)
       .eq('estado', 'publicada')
       .is('deleted_at', null)
+      .eq('empresa.estado', 'aprobada')
       .or(`fecha_limite.is.null,fecha_limite.gte.${hoy}`)
       .in('rubro_id', rubroIds)
       .order('created_at', { ascending: false })

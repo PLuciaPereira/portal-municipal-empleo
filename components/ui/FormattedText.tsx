@@ -36,7 +36,7 @@ export function FormattedText({ content, className = '' }: FormattedTextProps) {
   };
 
   return (
-    <div className={`space-y-1.5 leading-relaxed ${className}`}>
+    <div className={`space-y-1.5 leading-relaxed break-words ${className}`}>
       {lines.map((line, lineIndex) => {
         const trimmed = line.trim();
 
@@ -51,7 +51,7 @@ export function FormattedText({ content, className = '' }: FormattedTextProps) {
           return (
             <div key={lineIndex} className="flex items-start gap-2 pl-2">
               <span className="w-1.5 h-1.5 rounded-full bg-brand-800 shrink-0 mt-2" />
-              <div className="flex-1">{renderLineWithBold(text, `bullet-${lineIndex}`)}</div>
+              <div className="flex-1 min-w-0 break-words">{renderLineWithBold(text, `bullet-${lineIndex}`)}</div>
             </div>
           );
         }
@@ -66,14 +66,14 @@ export function FormattedText({ content, className = '' }: FormattedTextProps) {
               <span className="font-bold text-brand-900 text-xs shrink-0 min-w-4 text-right pt-0.5">
                 {num}.
               </span>
-              <div className="flex-1">{renderLineWithBold(text, `num-${lineIndex}`)}</div>
+              <div className="flex-1 min-w-0 break-words">{renderLineWithBold(text, `num-${lineIndex}`)}</div>
             </div>
           );
         }
 
         // 4. Párrafo común
         return (
-          <p key={lineIndex} className="leading-relaxed">
+          <p key={lineIndex} className="leading-relaxed break-words">
             {renderLineWithBold(line, `p-${lineIndex}`)}
           </p>
         );
