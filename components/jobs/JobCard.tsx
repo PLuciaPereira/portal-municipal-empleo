@@ -46,9 +46,6 @@ export const JobCard: React.FC<JobCardProps> = ({ job }) => {
                 {job.rubro.nombre}
               </Badge>
             ) : null}
-            <Badge variant="zinc" size="sm" className="max-w-full break-words">
-              {job.tipo_jornada}
-            </Badge>
             {job.destacada && (
               <Badge variant="brand" size="sm" className="gap-1 font-bold">
                 <SparklesIcon className="w-3 h-3 text-brand-700 shrink-0" />
@@ -63,7 +60,7 @@ export const JobCard: React.FC<JobCardProps> = ({ job }) => {
         </div>
 
         {/* Título y Empresa */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
             <h3 className="text-lg sm:text-xl font-extrabold text-zinc-900 group-hover:text-brand-800 transition-colors tracking-tight font-sans break-words">
               <Link href={`/ofertas/${job.id}`} className="focus:outline-none">
@@ -86,15 +83,17 @@ export const JobCard: React.FC<JobCardProps> = ({ job }) => {
         </div>
 
         {/* Datos clave: Ubicación, Jornada, Modalidad y Experiencia */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-zinc-500 pt-2 border-t border-zinc-100 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500 pt-2.5 border-t border-zinc-100 min-w-0">
           <div className="flex items-start gap-1.5 font-medium text-zinc-700 min-w-0 max-w-full">
             <MapPinIcon className="w-4 h-4 text-brand-800 shrink-0 mt-0.5" />
             <span className="break-words">{job.ubicacion}</span>
           </div>
-          <div className="flex items-start gap-1.5 text-zinc-600 min-w-0 max-w-full">
-            <ClockIcon className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-            <span className="break-words">{job.tipo_jornada}</span>
-          </div>
+          {job.tipo_jornada && (
+            <div className="flex items-start gap-1.5 text-zinc-600 min-w-0 max-w-full">
+              <ClockIcon className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
+              <span className="break-words">{job.tipo_jornada}</span>
+            </div>
+          )}
           {job.modalidad_trabajo && (
             <div className="flex items-center gap-1.5 text-brand-900 font-semibold bg-brand-50/70 border border-brand-200/60 px-2 py-0.5 rounded-md text-[11px] shrink-0">
               <span>{job.modalidad_trabajo}</span>
